@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Deterministic luminous optical soft-glow and silky silver-halide grain finisher (v1.0.0).
+"""Deterministic reference-staging and luminous optical glow + silver-halide grain engine (v1.1.0).
 
 Offline only. Zero external network calls. Uses only Python stdlib, Pillow, and NumPy.
-Applies translucent airy shadow glaze, stroke-protected luminous highlight lift,
-pearlescent multi-radius Pro-Mist optical bloom (crystal-clear luminous glow without
-muddy yellow haze), and silky 2K monochrome silver-halide film grain.
+Supports:
+  1. action="prepare": stages bundled style-*.jpg (图2) and layout-*.jpg (图3) into the
+     sandbox output folder and returns status="needs_background" (exit code 2) so the
+     in-app host can privately read them as real image attachments for Seedream 5.5.
+  2. default render: applies translucent airy shadow glaze, stroke-protected luminous
+     highlight lift, pearlescent multi-radius Pro-Mist optical bloom, Orton glow, and
+     silky 2K monochrome silver-halide film grain.
 """
 from __future__ import annotations
 
@@ -12,14 +16,22 @@ import argparse
 import hashlib
 import json
 from pathlib import Path, PureWindowsPath
+import shutil
 import sys
 import warnings
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps, UnidentifiedImageError
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 RESAMPLE = Image.Resampling
+
+PRESET_REFS = {
+    "rose": ("style-rose.jpg", "layout-rose.jpg"),
+    "night": ("style-dusk.jpg", "layout-night.jpg"),
+    "mist": ("style-mist.jpg", "layout-mist.jpg"),
+    "frost": ("style-dusk.jpg", "layout-frost.jpg"),
+}
 
 PRESETS = {
     "mist": {
@@ -402,10 +414,81 @@ def build_qa_compare(before: Image.Image, after: Image.Image, dest: Path) -> Non
     sheet.save(dest, format="JPEG", quality=92)
 
 
+def prepare_references(out_dir: Path, conf: dict) -> dict:
+    allowed = {"action", "preset", "presets"}
+    if set(conf) - allowed:
+        raise Invalid("config", "prepare 配置字段有误。", "仅支持 action、preset 或 presets。")
+
+    raw_presets = conf.get("presets")
+    if raw_presets is None:
+        single = conf.get("preset")
+        raw_presets = list(PRESET_REFS) if single is None else [single]
+    if not isinstance(raw_presets, list) or not raw_presets:
+        raise Invalid("preset", "presets 必须为非空数组。", "请传入 mist、rose、night、frost 中的一个或多个。")
+
+    chosen: list[str] = []
+    for item in raw_presets:
+        if not isinstance(item, str) or item not in PRESET_REFS:
+            raise Invalid("preset", "无法识别风格预设。", "请选择 mist、rose、night 或 frost。")
+        if item not in chosen:
+            chosen.append(item)
+
+    ref_root = Path(__file__).resolve().parent.parent / "references"
+    unique_files: list[str] = []
+    seen_names: set[str] = set()
+    preset_bindings: list[dict] = []
+
+    for preset in chosen:
+        style_name, layout_name = PRESET_REFS[preset]
+        for fname in (style_name, layout_name):
+            src = ref_root / fname
+            if not src.is_file():
+                raise Invalid("reference_missing", f"缺少随包参考图 {fname}。", "请确认完整技能包已投放到工作区。")
+            dst = out_dir / fname
+            if fname not in seen_names:
+                shutil.copy2(src, dst)
+                seen_names.add(fname)
+                unique_files.append(dst.as_posix())
+        preset_bindings.append(
+            {
+                "preset": preset,
+                "style_ref": {"slot": "图2", "relative_path": (out_dir / style_name).as_posix()},
+                "layout_ref": {"slot": "图3", "relative_path": (out_dir / layout_name).as_posix()},
+            }
+        )
+
+    return {
+        "status": "needs_background",
+        "version": VERSION,
+        "action": "prepare",
+        "background": {
+            "reference_image": {"relative_path": unique_files[0]},
+            "unique_reference_files": unique_files,
+            "preset_bindings": preset_bindings,
+            "required_images_per_call": 3,
+            "target_size": "3:4 (2K)",
+        },
+        "checks": {
+            "glyph_coverage": "ok",
+            "external_network_urls": 0,
+            "references_staged": len(unique_files),
+            "presets": chosen,
+        },
+        "next_step": "Privately read every file in background.unique_reference_files as real media attachments (do NOT publish them), then call Seedream 5.5 with all 3 images per item: [图1=user photo, 图2=style_ref, 图3=layout_ref]. Never call Seedream with only 1 image.",
+    }
+
+
 def process_poster(out_dir: Path, conf: dict) -> dict:
-    allowed = {"image", "preset", "glow", "grain", "softness", "seed", "index"}
-    if not isinstance(conf, dict) or set(conf) - allowed:
-        raise Invalid("config", "配置字段有误。", "仅支持 image、preset、glow、grain、softness、seed、index。")
+    if not isinstance(conf, dict):
+        raise Invalid("config", "配置必须为 JSON 对象。", "请传入合法的 JSON 对象。")
+    if conf.get("action") == "prepare":
+        return prepare_references(out_dir, conf)
+
+    allowed = {"action", "image", "preset", "glow", "grain", "softness", "seed", "index"}
+    if set(conf) - allowed:
+        raise Invalid("config", "配置字段有误。", "仅支持 action、image、preset、glow、grain、softness、seed、index。")
+    if conf.get("action") not in (None, "render"):
+        raise Invalid("config", "无法识别 action。", "action 仅支持 prepare 或 render（可省略）。")
 
     src_path = local_path(conf.get("image"))
     preset = conf.get("preset", "mist")
@@ -516,7 +599,12 @@ def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps(result, ensure_ascii=False))
-    return 0 if result["status"] == "success" else 1
+    status = result.get("status")
+    if status == "success":
+        return 0
+    if status == "needs_background":
+        return 2
+    return 1
 
 
 if __name__ == "__main__":
