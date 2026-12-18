@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Deterministic reference-staging and luminous optical glow + silver-halide grain engine (v1.1.0).
+"""Deterministic reference-staging and luminous optical glow + silver-halide grain engine (v1.2.0).
 
 Offline only. Zero external network calls. Uses only Python stdlib, Pillow, and NumPy.
 Supports:
-  1. action="prepare": stages bundled style-*.jpg (图2) and layout-*.jpg (图3) into the
-     sandbox output folder and returns status="needs_background" (exit code 2) so the
-     in-app host can privately read them as real image attachments for Seedream 5.5.
+  1. action="prepare": stages bundled assets/style-*.jpg (图2) and assets/layout-*.jpg (图3)
+     into the sandbox output folder and returns status="needs_background" (exit code 2) so
+     the in-app host can privately read them as real image attachments for Seedream 5.5.
   2. default render: applies translucent airy shadow glaze, stroke-protected luminous
      highlight lift, pearlescent multi-radius Pro-Mist optical bloom, Orton glow, and
      silky 2K monochrome silver-halide film grain.
@@ -23,7 +23,7 @@ import warnings
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps, UnidentifiedImageError
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 RESAMPLE = Image.Resampling
 
 PRESET_REFS = {
@@ -433,7 +433,9 @@ def prepare_references(out_dir: Path, conf: dict) -> dict:
         if item not in chosen:
             chosen.append(item)
 
-    ref_root = Path(__file__).resolve().parent.parent / "references"
+    skill_root = Path(__file__).resolve().parent.parent
+    assets_root = skill_root / "assets"
+    ref_root = skill_root / "references"
     unique_files: list[str] = []
     seen_names: set[str] = set()
     preset_bindings: list[dict] = []
@@ -441,9 +443,11 @@ def prepare_references(out_dir: Path, conf: dict) -> dict:
     for preset in chosen:
         style_name, layout_name = PRESET_REFS[preset]
         for fname in (style_name, layout_name):
-            src = ref_root / fname
+            src = assets_root / fname
             if not src.is_file():
-                raise Invalid("reference_missing", f"缺少随包参考图 {fname}。", "请确认完整技能包已投放到工作区。")
+                src = ref_root / fname
+            if not src.is_file():
+                raise Invalid("reference_missing", f"缺少随包参考图 {fname}。", "请确认完整技能包（含 assets/）已投放到工作区。")
             dst = out_dir / fname
             if fname not in seen_names:
                 shutil.copy2(src, dst)
