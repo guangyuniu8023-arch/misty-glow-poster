@@ -1,7 +1,7 @@
 # 固定脚本输入与运行契约（`scripts/render.py`）
 
 随包唯一固定脚本 `scripts/render.py`（100% 离线，仅依赖端内沙箱预装的 Python 3.10+ 标准库、`Pillow` 与 `NumPy`，零外链、零额外依赖安装）承担两项确定性职责：
-1. **阶段前 `prepare`**：把本次需要的随包参考图（`style-*.jpg` 与 `layout-*.jpg`）导出到沙箱输出目录，并返回 `status: "needs_background"`（退出码 `2`），供端内 Agent 私下读取并转为真实媒体附件传入 Seedream 5.5；
+1. **阶段前 `prepare`**：把本次需要的随包参考图（`assets/style-*.jpg` 与 `assets/layout-*.jpg`）导出到沙箱输出目录，并返回 `status: "needs_background"`（退出码 `2`），供端内 Agent 私下读取并转为真实媒体附件传入 Seedream 5.5；
 2. **阶段二默认渲染 `render`**：将 Seedream 5.5 产出的干净风格化排字海报，确定性地加工为透亮发光柔焦颗粒海报。
 
 ## 1. 唯一固定命令
