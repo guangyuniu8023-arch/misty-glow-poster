@@ -1,0 +1,4 @@
+interface:
+  display_name: "薄雾柔光海报 · 透亮柔焦颗粒"
+  short_description: "Seedream 5.5 三图解耦输出薄雾胶片柔焦海报，固定脚本叠加通透珍珠白柔光、空气感光泽与 2K 细腻银盐颗粒"
+  default_prompt: "用 $misty-glow-poster 逐张看我上传的照片，按题材三图解耦绑定原图、纯无字柔焦风格参考与纯空心字版参考，由端内 Seedream 5.5 批量生成薄雾褪色胶片柔焦海报，再运行随包固定脚本叠加透亮发光柔光与 2K 细腻银盐颗粒，验收后按原顺序交付。"
